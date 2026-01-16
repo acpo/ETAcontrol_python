@@ -354,10 +354,10 @@ class App(tk.Frame):
                 self.bm.update()  # blit manager call
         #diagnostics printed to terminal, can be removed ----
             #print("per point = ", str((perf_counter()-starttime)/(self.timelimit * int(1000/self.IntTime*1000))))
-            print("diffs ", np.diff(xdata))
-            print("std dev = ", str(np.std(np.diff(xdata[:50]))))
-            print("max = ", str(np.amax(np.diff(xdata[50:]))))
-            print("# over inttime = ", sum(i>(1.05*self.IntTime/1000000) for i in np.diff(xdata)))
+            #print("diffs ", np.diff(xdata))
+            #print("std dev = ", str(np.std(np.diff(xdata[:50]))))
+            #print("max = ", str(np.amax(np.diff(xdata[50:]))))
+            #print("# over inttime = ", sum(i>(1.05*self.IntTime/1000000) for i in np.diff(xdata)))
             #print(np.where(np.asarray(xdata)>(self.IntTime/1000)))
             #print(np.diff(xdata))
             fig2, ax2 = plt.subplots()
@@ -574,11 +574,11 @@ class App(tk.Frame):
                
     def on_selectComm(self, event):
         global ser
-        print (ser)
+        #print (ser)
         port = self.ports_box.get()
         ser.port = port
-        print("after get")
-        print(ser)
+        #print("after get")
+        #print(ser)
 ## start Power Supply
     def PS_dry(self, event):  # runs power supply for drying and pyrolysis
         gc.collect()
