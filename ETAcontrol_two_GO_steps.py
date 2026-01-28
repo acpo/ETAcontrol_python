@@ -2,6 +2,7 @@
 #       is complex.  This version mixes some power supply control into the loop that updates
 #       the display and collects data.
 #       No data is recorded during drying/pyrolysis to save space.
+#       The Serial port is left open during data collection at atomization !! use caution !!
 #       Strongly consider a rewrite as time allows.
 #
 #
@@ -104,7 +105,8 @@ class App(tk.Frame):
         spec.integration_time_micros(self.IntTime)  #send IntTime to spectrograph
         self.IntTimeLimits = spec.integration_time_micros_limits #BIGGER RANGE THAN REALLY EXISTS; this is available if needed;reads as tuple
         self.max_intensity = spec.max_intensity  #fullscale limit
-        self.timelimit = 5 # time in SECONDS, default to 5 s for convenience
+        self.dry_timelimit = 7 # time in SECONDS, default to 7 s for convenience, typical is 70 s
+        self.atom_timelimit = 6 # time in seconds, default to 6 s as the typical value
         
         #preload wavelength values
         self.wavelength1 = tk.StringVar(self, self.wavelengths[int(len(self.wavelengths) * 0.8)])
@@ -183,12 +185,19 @@ class App(tk.Frame):
         self.button_DisplayMode.grid(column=1, row=9)
         self.button_DisplayMode.bind('<ButtonRelease-1>', self.DisplayMode)
         # Time Series length
-        self.timelimitlabel = tk.Label(self.menu_left_upper, text='Time series \rlength (s)', relief = 'ridge')
-        self.timelimitlabel.grid(column=0, row=10)
-        self.timelimitentry = tk.Entry(self.menu_left_upper, width = 7)
-        self.timelimitentry.grid(column=1, row=10)
-        self.timelimitentry.insert(0, self.timelimit)
-        self.timelimitentry.bind('<Return>', self.TimeLimit_change) and self.timelimitentry.bind('<Tab>', self.TimeLimit_change)
+        self.dry_timelimitlabel = tk.Label(self.menu_left_upper, text='Dry time \rlength (s)', relief = 'ridge')
+        self.dry_timelimitlabel.grid(column=0, row=10)
+        self.dry_timelimitentry = tk.Entry(self.menu_left_upper, width = 7)
+        self.dry_timelimitentry.grid(column=1, row=10)
+        self.dry_timelimitentry.insert(0, self.dry_timelimit)
+        self.dry_timelimitentry.bind('<Return>', self.DryTimeLimit_change) and self.dry_timelimitentry.bind('<Tab>', self.DryTimeLimit_change)
+
+        self.atom_timelimitlabel = tk.Label(self.menu_left_upper, text='Atomization \rlength (s)', relief = 'ridge')
+        self.atom_timelimitlabel.grid(column=0, row=11)
+        self.atom_timelimitentry = tk.Entry(self.menu_left_upper, width = 7)
+        self.atom_timelimitentry.grid(column=1, row=11)
+        self.atom_timelimitentry.insert(0, self.atom_timelimit)
+        self.atom_timelimitentry.bind('<Return>', self.AtomTimeLimit_change) and self.atom_timelimitentry.bind('<Tab>', self.AtomTimeLimit_change)
                 
         #lower menu (use Grid placement)
         self.PSscroll = Scrollbar(self.menu_left_lower)
@@ -337,12 +346,13 @@ class App(tk.Frame):
             #send serial command to start power supply
             ser.write(str.encode(GO_string))  # will not read the PS serial output during the sequence
             ser.write(bytes("\r",'utf-8')) # required carriage return for the UART on Cypress PSoC
-            ser.flush()  # flush serial buffer to avoid stray commands
-            ser.close()  # really not reading serial during data recording
+            #ser.flush()  # flush serial buffer to avoid stray commands
+            #ser.close()  # really not reading serial during data recording
+            ## commented out ser.close to save time. Close occurs after data collection.
 # 
 ## end of "pre-buffer" for data before time zero so that incident intensity can be determined
 # 
-            for zzz in range(self.timelimit * int(1000/self.IntTime*1000) + 2):  # 2 extra cycles to catch end of process
+            for zzz in range(self.atom_timelimit * int(1000/self.IntTime*1000) + 2):  # 2 extra cycles to catch end of process
                 ydata = np.array(get_intensities()) # gets full data
                 xdata.append(perf_counter() - starttime) # appends elapsed time on each cycle
                 linedata.append(np.ndarray.item(ydata[index1]))  ### NEW scalar extraction conforms to Numpy > 1.25
@@ -353,7 +363,7 @@ class App(tk.Frame):
                 #self.basedata.set_data(xdata, basedata)  # not usually displayed
                 self.bm.update()  # blit manager call
         #diagnostics printed to terminal, can be removed ----
-            #print("per point = ", str((perf_counter()-starttime)/(self.timelimit * int(1000/self.IntTime*1000))))
+            #print("per point = ", str((perf_counter()-starttime)/(self.atom_timelimit * int(1000/self.IntTime*1000))))
             #print("diffs ", np.diff(xdata))
             #print("std dev = ", str(np.std(np.diff(xdata[:50]))))
             #print("max = ", str(np.amax(np.diff(xdata[50:]))))
@@ -366,6 +376,9 @@ class App(tk.Frame):
         #end diagnostics -----
             self.btn.config(text='Start')
             gc.collect()  # garbage collector
+
+            ser.flush()  # flush serial buffer to avoid stray commands
+            ser.close()  # really not reading serial during data recording
         # save data
             xdata=np.asarray(xdata)
             # time shift the 50 point pre-buffer to negative time
@@ -455,7 +468,7 @@ class App(tk.Frame):
             self.DisplayCode = 0
             self.button_DisplayMode.configure(text='Time Series')
             self.ax1.set_ylim(self.ymin*0.8, self.ymax*2)  # generous upper limit for signals
-            self.ax1.set_xlim(-1, self.timelimit*1.05) #testing limits
+            self.ax1.set_xlim(-1, self.atom_timelimit + (52 * self.IntTime/1000000) + 0.3) #testing limits
             self.ax1.set_xlabel('Time (s)')
             self.ax1.grid(True, color='1', ls='solid')  # places negative space grid on spectrum display
             self.canvas.draw()
@@ -537,26 +550,50 @@ class App(tk.Frame):
             messagebox.showerror("Entry error", msg)
             self.canvas.draw()
 
-    def TimeLimit_change(self, event):
-        timelimittemp = self.timelimitentry.get()
+    def DryTimeLimit_change(self, event):
+        timelimittemp = self.dry_timelimitentry.get()
         try:
             int(timelimittemp)
-            timelimittemp = int(self.timelimitentry.get())
+            timelimittemp = int(self.dry_timelimitentry.get())
             if timelimittemp > 0 and timelimittemp < 300:   # arbitrary upper limit of 5 minutes (can be changed)
-                self.timelimit = timelimittemp
-                self.timelimitentry.delete(0, 'end')
-                self.timelimitentry.insert(0, self.timelimit) # set new text in time limit box
+                self.dry_timelimit = timelimittemp
+                self.dry_timelimitentry.delete(0, 'end')
+                self.dry_timelimitentry.insert(0, self.dry_timelimit) # set new text in time limit box
             else:
-                self.timelimitentry.delete(0, 'end')
-                self.timelimitentry.insert(0, self.timelimit) # reset original time limit to box
+                self.dry_timelimitentry.delete(0, 'end')
+                self.dry_timelimitentry.insert(0, self.dry_timelimit) # reset original time limit to box
                 
         except:  #non numerical entry handler
-            self.timelimitentry.delete(0, 'end')
-            self.timelimitentry.insert(0, self.timelimit) # reset original time limit to box
+            self.dry_timelimitentry.delete(0, 'end')
+            self.dry_timelimitentry.insert(0, self.dry_timelimit) # reset original time limit to box
+            
+##        if self.DisplayCode == 0:    # no change to display for the invisible drying steps
+##            self.ax1.set_xlim(-1, self.dry_timelimit*1.05)
+##            self.canvas.draw()
+
+    def AtomTimeLimit_change(self, event):
+        timelimittemp = self.atom_timelimitentry.get()
+        try:
+            int(timelimittemp)
+            timelimittemp = int(self.atom_timelimitentry.get())
+            if timelimittemp > 0 and timelimittemp < 300:   # arbitrary upper limit of 5 minutes (can be changed)
+                self.atom_timelimit = timelimittemp
+                self.atom_timelimitentry.delete(0, 'end')
+                self.atom_timelimitentry.insert(0, self.atom_timelimit) # set new text in time limit box
+            else:
+                self.atom_timelimitentry.delete(0, 'end')
+                self.atom_timelimitentry.insert(0, self.atom_timelimit) # reset original time limit to box
+                
+        except:  #non numerical entry handler
+            self.atom_timelimitentry.delete(0, 'end')
+            self.atom_timelimitentry.insert(0, self.atom_timelimit) # reset original time limit to box
             
         if self.DisplayCode == 0:
-            self.ax1.set_xlim(-1, self.timelimit*1.05)
+            self.ax1.set_xlim(-1, self.atom_timelimit + (52 * self.IntTime/1000000) + 0.3)
             self.canvas.draw()
+
+
+            
 ## dynamic Serial selection
     def Connect_PS(self, event):
         if(ser.isOpen() == False):  # check if serial port is open
@@ -598,6 +635,7 @@ class App(tk.Frame):
         ser.close()  # really not reading serial during data recording
         # return self.PS_go()  #calls the atomization program
         self.bm.update()  # blit manager call
+        time.sleep(self.dry_timelimit) # sleep for length of drying (python is racing the PSoC in terms of clock accuracy)
         return self.update_graph()  #start recording data
 
     def PS_go(self):  # runs power supply and starts time-based data collection in one click
