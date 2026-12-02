@@ -313,7 +313,7 @@ class App(tk.Frame):
             xdata = []
             linedata = []
             bkgdata = []
-            basedata = []  # base data is calculated but not drawn to save on drawing overhead and gain speed
+            basedata = []  # base data is collected but not drawn to save on drawing overhead and gain speed
             self.linedata.set_data(xdata, linedata)
             self.bkgdata.set_data(xdata, bkgdata)
             #self.basedata.set_data(xdata, basedata)  #not usually displayed
